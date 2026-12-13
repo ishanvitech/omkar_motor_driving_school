@@ -1,0 +1,25 @@
+import type { NextRequest } from 'next/server'
+import { getAdminSession } from '@/lib/auth/session'
+import { VEHICLE_FORM_FORMATS, type VehicleFormFormat } from '@/features/vehicle-forms/vehicle-forms.constants'
+import { formFileResponse, textResponse } from '@/features/vehicle-forms/export/form-file-response'
+import { loadVehicleReceipt } from '@/features/vehicle-receipt/vehicle-receipt.print'
+
+// GET /admin/receiptFromVehicle/print/10002/download?format=pdf|docx|xlsx → the receipt as a file
+
+export async function GET(request: NextRequest, { params }: { params: Promise<{ inwardId: string }> }) {
+  // proxy.ts already redirects a logged-out visitor, but a Route Handler checks for itself
+  if (!(await getAdminSession())) return textResponse('Your session has expired. Please log in again.', 401)
+
+  const format = request.nextUrl.searchParams.get('format') as VehicleFormFormat
+  if (!VEHICLE_FORM_FORMATS.includes(format)) return textResponse('Unknown file format.', 400)
+
+  const { inwardId } = await params
+  try {
+    const result = await loadVehicleReceipt(inwardId)
+    if (result.status === 'unknown-entry') return textResponse('Entry not found.', 404)
+    return await formFileResponse(result.form, format)
+  } catch (error) {
+    console.error(`[vehicleReceipt.download:${format}]`, error)
+    return textResponse('The receipt could not be created. Please try again.', 500)
+  }
+}
